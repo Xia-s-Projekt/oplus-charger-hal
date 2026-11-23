@@ -179,20 +179,92 @@ pub fn is_error(v: i32) -> bool {
     v == K_READ_ERROR || v == K_IO_ERROR
 }
 
-/// Returns `default` when an OPlus-only node is absent or unreadable.
-pub fn sim_read_default(v: i32, default: i32) -> i32 {
-    if is_error(v) {
-        default
+/// Real accessibility probe: `Ok` only when the node exists and can be opened
+/// in the requested mode. A failure carries the HAL read sentinel — no
+/// synthetic success is ever produced here.
+pub fn probe_node(path: &str, write: bool) -> Result<(), i32> {
+    let ok = if write {
+        fs::OpenOptions::new().write(true).open(path).is_ok()
     } else {
-        v
+        fs::File::open(path).is_ok()
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(K_READ_ERROR)
     }
 }
 
-/// Simulates a successful write for OPlus-only control nodes that are absent.
-pub fn sim_write_ok(res: i32, value: &str) -> i32 {
-    if res == K_READ_ERROR && !value.is_empty() && value.len() <= 16 {
-        value.len() as i32
-    } else {
-        res
+/// Read one int after a real probe. A missing/unreadable node propagates
+/// `K_READ_ERROR` instead of a fabricated default value.
+pub fn read_int_probed(path: &str) -> i32 {
+    if let Err(e) = probe_node(path, false) {
+        return e;
+    }
+    read_int_path(path)
+}
+
+/// Read a primary/secondary node pair after real probes. When neither path is
+/// accessible the error propagates; otherwise the normal fallback order applies.
+pub fn read_int_pair_probed(primary: &str, secondary: Option<&str>) -> i32 {
+    let primary_ok = probe_node(primary, false).is_ok();
+    let secondary_ok = secondary.map_or(false, |s| probe_node(s, false).is_ok());
+    if !primary_ok && !secondary_ok {
+        return K_READ_ERROR;
+    }
+    read_node_int(primary, secondary)
+}
+
+/// Write after real probes. If neither path is writable this is a real
+/// `K_READ_ERROR`, never a simulated byte count.
+pub fn write_node_probed(primary: &str, secondary: Option<&str>, value: &str) -> i32 {
+    let accessible = probe_node(primary, true).is_ok()
+        || secondary.map_or(false, |s| probe_node(s, true).is_ok());
+    if !accessible {
+        return K_READ_ERROR;
+    }
+    write_node(primary, secondary, value)
+}
+
+/// Canonical MTK charger sysfs nodes and their real presence probes. These are
+/// the paths the legacy HAL uses on the MediaTek platform; availability on a
+/// given target is decided by the probe, never assumed from the OS name.
+pub mod mtk {
+    use super::probe_node;
+
+    pub const BYPASS_CHARGER: &str = "/sys/devices/platform/charger/bypass_charger";
+    pub const PUMP_EXPRESS: &str = "/sys/devices/platform/charger/Pump_Express";
+    pub const ADAPTER_CAPACITY: &str = "/sys/devices/platform/charger/adapter_capacity";
+    pub const FAST_CHG_INDICATOR: &str = "/sys/devices/platform/charger/fast_chg_indicator";
+    pub const OTG_CTL: &str = "/sys/devices/platform/odm/odm:tran_battery/OTG_CTL";
+
+    pub const NODES: &[(&str, &str)] = &[
+        ("bypass_charger", BYPASS_CHARGER),
+        ("pump_express", PUMP_EXPRESS),
+        ("adapter_capacity", ADAPTER_CAPACITY),
+        ("fast_chg_indicator", FAST_CHG_INDICATOR),
+        ("otg_ctl", OTG_CTL),
+    ];
+
+    /// Probe one logical MTK node. `None` means the node is not accessible.
+    pub fn probe(logical: &str) -> Option<&'static str> {
+        NODES
+            .iter()
+            .find(|(name, _)| *name == logical)
+            .and_then(|(_, path)| probe_node(path, false).ok().map(|_| *path))
+    }
+
+    /// Probe all canonical nodes; returns (accessible, missing) logical names.
+    pub fn probe_all() -> (Vec<&'static str>, Vec<&'static str>) {
+        let mut present = Vec::new();
+        let mut missing = Vec::new();
+        for (name, _) in NODES {
+            if probe(name).is_some() {
+                present.push(*name);
+            } else {
+                missing.push(*name);
+            }
+        }
+        (present, missing)
     }
 }

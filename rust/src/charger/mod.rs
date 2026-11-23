@@ -21,6 +21,7 @@ use crate::constants;
 use crate::decimal::DecimalState;
 use crate::detection::ChgDetectionCheck;
 use crate::fastcharge::FastChargeDetector;
+use crate::json_config::{self, ChgFuncFlag, UpdateInputs};
 use crate::nodes;
 use crate::props;
 use crate::txn::TestKitResult;
@@ -501,94 +502,85 @@ impl Charger {
 
     // --- charger config ---------------------------------------------------
 
+    /// Collect the live values for the OS16 flag-30 batch and hand them to
+    /// the pure codec in `json_config.rs`. Node access stays in this module;
+    /// key names, order and formatting live only in the codec.
     fn build_update_json(&self) -> String {
-        let ui_icon = self.external_charge_technology();
         let watts = self.fast_charge_watts();
-        let fast = self.fast_charge_fast();
-        let pps_power = self.txn_getBattPPSChgPower();
-        let pps_charging = if pps_power > 0 { 1 } else { 0 };
-        let bypass = Self::bypass_charge_status();
-        let otg = self.txn_getPsyOtgOnline();
-        let usb_status = self.txn_getPsyUsbStatus();
-        let batt_rm = self.txn_getPsyBatteryRm();
-        let batt_fcc = self.txn_getPsyBatteryFcc();
-        let bms = self.txn_getBmsHeatingStatus();
-        let sup_speed = if watts > 0 { 1 } else { 0 };
-
-        format!(
-            concat!(
-                "{{\"Update\":{{",
-                "\"notifyCode\":0,",
-                "\"batteryRm\":{},",
-                "\"shortCHwStatus\":0,",
-                "\"shortIcOtpStatus\":0,",
-                "\"otgOnline\":{},",
-                "\"usbStatus\":{},",
-                "\"ppsCharging\":{},",
-                "\"ppsChargePower\":{},",
-                "\"fastCharge\":{},",
-                "\"enableTx\":\"disable\",",
-                "\"wlsAdapterPower\":0,",
-                "\"bmsStatus\":{},",
-                "\"uiIconType\":{},",
-                "\"uiPower\":{},",
-                "\"cpaPower\":{},",
-                "\"isSupportSpeedCharge\":{},",
-                "\"bypassChgStatus\":{},",
-                "\"chargeTimeRemaining\":-1,",
-                "\"batteryFcc\":{}",
-                "}}}}"
-            ),
-            batt_rm,
-            otg,
-            usb_status,
-            pps_charging,
-            pps_power,
-            fast,
-            bms,
-            ui_icon,
-            watts,
-            watts,
-            sup_speed,
-            bypass,
-            batt_fcc,
-        )
+        let inputs = UpdateInputs {
+            battery_rm: self.txn_getPsyBatteryRm(),
+            otg_online: self.txn_getPsyOtgOnline(),
+            usb_status: self.txn_getPsyUsbStatus(),
+            pps_charge_power: self.txn_getBattPPSChgPower(),
+            fast_charge: self.fast_charge_fast(),
+            bms_status: self.txn_getBmsHeatingStatus(),
+            ui_icon_type: self.external_charge_technology(),
+            ui_power: watts,
+            cpa_power: watts,
+            is_support_speed_charge: i32::from(watts > 0),
+            bypass_chg_status: Self::bypass_charge_status(),
+            battery_fcc: self.txn_getPsyBatteryFcc(),
+        };
+        json_config::build_update_json(&inputs)
     }
 
-    pub(crate) fn txn_getChgConfig(&self, a0: i32, a1: &str, a2: i32) -> String {
+    /// Version-aware implementation. `interface_version` comes from the
+    /// resolved M0 profile; the legacy 3-argument entry point below uses the
+    /// manifest-path fallback. No system-property read is involved.
+    fn txn_getChgConfig_versioned(
+        &self,
+        a0: i32,
+        a1: &str,
+        a2: i32,
+        interface_version: i32,
+    ) -> String {
         self.fast_charge_refresh();
-        if a0 == 30 {
-            return self.build_update_json();
-        }
-        if a0 == 31 {
-            if a1 == "30" && props::is_oplus_os16_or_newer() {
-                return "0".to_string();
+        match ChgFuncFlag::from_wire(a0) {
+            ChgFuncFlag::GET_UPDATE => self.build_update_json(),
+            ChgFuncFlag::GET_HANDSHAKE => {
+                json_config::handshake_response(a1, a2, interface_version).to_string()
             }
-            return "-1".to_string();
-        }
-        let result = match a0 {
-            0 => self.external_charge_technology(),
-            1 => self.fast_charge_watts(),
-            4 => self.fast_charge_watts(),
-            6 => self.fast_charge_fast(),
-            0x18 | 0x19 => {
+            ChgFuncFlag::LEGACY_TECHNOLOGY => self.external_charge_technology().to_string(),
+            ChgFuncFlag::LEGACY_WATTS | ChgFuncFlag::LEGACY_CPA_WATTS => {
+                self.fast_charge_watts().to_string()
+            }
+            ChgFuncFlag::LEGACY_SUPER_SPEED => self.fast_charge_fast().to_string(),
+            ChgFuncFlag::BYPASS_STATUS | ChgFuncFlag::BYPASS_SUPPORT => {
                 // The third argument is the Oplus caller id.  The framework
-                // (OplusBatteryService) asks with 1 and wants the live
-                // state, while GameSpace (through COSA or RemoteClientService)
-                // asks with 2 or 3 and wants the support code (3 = supported).
+                // (OplusBatteryService) asks with 1 and wants the live state,
+                // while GameSpace (through COSA or RemoteClientService) asks
+                // with 2 or 3 and wants the support code (3 = supported).
                 if a2 == 1 {
-                    Self::bypass_charge_status()
+                    Self::bypass_charge_status().to_string()
+                } else if Self::bypass_charge_supported() {
+                    "3".to_string()
                 } else {
-                    if Self::bypass_charge_supported() {
-                        3
-                    } else {
-                        0
-                    }
+                    "0".to_string()
                 }
             }
-            _ => 0,
-        };
-        result.to_string()
+            _ => "0".to_string(),
+        }
+    }
+
+    /// Entry point for an M0-aware dispatcher. Pass `profile.version` here.
+    /// Currently unused by the legacy 3-argument dispatcher; #a77 wires M0
+    /// into txn.rs and switches this call site.
+    #[allow(dead_code)]
+    pub(crate) fn txn_getChgConfig_with_version(
+        &self,
+        a0: i32,
+        a1: &str,
+        a2: i32,
+        interface_version: i32,
+    ) -> String {
+        self.txn_getChgConfig_versioned(a0, a1, a2, interface_version)
+    }
+
+    /// Legacy 3-argument dispatcher entry point. Uses the manifest-path
+    /// version fallback so flag 31 never depends on the misleading system
+    /// properties that mis-classify the mixed OS15-layout X6739 as OS16.
+    pub(crate) fn txn_getChgConfig(&self, a0: i32, a1: &str, a2: i32) -> String {
+        self.txn_getChgConfig_versioned(a0, a1, a2, json_config::manifest_interface_version())
     }
 
     pub(crate) fn txn_setChgConfig(&self, a0: i32, a1: &str, _a2: i32) -> i32 {

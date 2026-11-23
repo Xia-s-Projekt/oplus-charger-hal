@@ -10,28 +10,26 @@
 //     after the fields), not as a bare field sequence.
 //
 // getInterfaceVersion / getInterfaceHash are the AIDL stable-interface
-// negotiation transactions.  The generated server answers them with
-// ICharger::version and ICharger::hash from the generated header
-// (--version=6 --hash=ede5e600328119dbf1c38269f810a3fdce74029f), so this
-// dispatcher answers with the same two constants.
-
-// The stock oos15_old V6 HAL answers 6 / ede5e600..., and our VINTF manifest
-// declares <version>6</version>, so the port matches it.  Evidence: the
-// stock lib64/vendor.oplus.hardware.charger-V6-ndk_platform.so has
-// `mov w9, #0x6` in BnCharger::getInterfaceVersion (.text 0x20bd0), and
-// ede5e600... is the only 40-hex string in that library.
+// negotiation transactions. Their answers are DYNAMIC: M0 resolves the
+// installed VINTF manifest path (filesystem only — NO props) and this
+// dispatcher answers with the matching pair:
+//   /vendor/etc/vintf/manifest/... => 6  / ede5e600...  (OS15)
+//   /odm/etc/vintf/manifest/...    => 11 / 046dfc7a...  (OS16)
+// The co-installed v9 NDK library answers 9 / 158dcbbf... and is supported
+// when the odm manifest actually declares version 9.
 
 use crate::binder::{Parcel, STATUS_OK, STATUS_UNKNOWN_TRANSACTION};
 use crate::charger::Charger;
+use crate::m0;
 
 pub struct TestKitResult {
     pub ret: i32,
     pub str: String,
 }
 
-// ICharger.h:35-36, from the aidl invocation that generated the stubs.
-pub const INTERFACE_VERSION: i32 = 6;
-pub const INTERFACE_HASH: &str = "ede5e600328119dbf1c38269f810a3fdce74029f";
+// OS15 defaults, kept for source compatibility. Runtime answers come from M0.
+pub const INTERFACE_VERSION: i32 = m0::OS15_VERSION;
+pub const INTERFACE_HASH: &str = m0::OS15_HASH;
 
 // android.os.IBinder.FIRST_CALL_TRANSACTION + 16777214 / + 16777213.
 const TXN_GET_INTERFACE_VERSION: u32 = 0xFFFFFF;
@@ -1264,7 +1262,10 @@ pub fn dispatch(c: &Charger, code: u32, in_p: &Parcel, out_p: &mut Parcel) -> i3
                 Ok(v) => v,
                 Err(_) => return STATUS_UNKNOWN_TRANSACTION,
             };
-            let v = c.txn_getChgConfig(a0, &a1, a2);
+            // Pass the M0-resolved interface version so the flag-31
+            // handshake follows the same filesystem profile as the reserved
+            // transactions, never a system property.
+            let v = c.txn_getChgConfig_with_version(a0, &a1, a2, m0::current_profile().version);
             if !out_p.write_status_ok() {
                 return STATUS_UNKNOWN_TRANSACTION;
             }
@@ -1315,14 +1316,14 @@ pub fn dispatch_interface_query(code: u32, out_p: &mut Parcel) -> Option<i32> {
             if !out_p.write_status_ok() {
                 return Some(STATUS_UNKNOWN_TRANSACTION);
             }
-            out_p.write_i32(INTERFACE_VERSION);
+            out_p.write_i32(m0::current_profile().version);
             Some(STATUS_OK)
         }
         TXN_GET_INTERFACE_HASH => {
             if !out_p.write_status_ok() {
                 return Some(STATUS_UNKNOWN_TRANSACTION);
             }
-            out_p.write_string(INTERFACE_HASH);
+            out_p.write_string(m0::current_profile().hash);
             Some(STATUS_OK)
         }
         _ => None,

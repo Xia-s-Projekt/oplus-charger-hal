@@ -87,6 +87,12 @@ pub fn parse_oplus_major_version(raw: &str) -> Option<u32> {
     major.parse::<u32>().ok()
 }
 
+/// Legacy property-based OS guess.
+///
+/// Do NOT use this for OS/interface detection: the X6739 reports OS16 props
+/// while running the OS15 `/vendor` V6 layout, so this returns a false
+/// positive. The shipped HAL uses `crate::m0` (manifest path first) instead;
+/// this function is retained only for source compatibility and is not called.
 pub fn is_oplus_os16_or_newer() -> bool {
     for prop in ["ro.build.version.oplusrom.display", "ro.build.version.oplusrom"] {
         if let Some(val) = read_prop(prop) {

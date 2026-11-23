@@ -106,10 +106,22 @@ fn bypass_low_battery_floor() {
 }
 
 #[test]
-fn sim_node_helpers_mask_missing_oplus_nodes() {
-    use crate::nodes::{sim_read_default, sim_write_ok};
-    assert_eq!(sim_read_default(constants::K_READ_ERROR, 1), 1);
-    assert_eq!(sim_read_default(0, 1), 0);
-    assert_eq!(sim_write_ok(constants::K_READ_ERROR, "1"), 1);
-    assert_eq!(sim_write_ok(constants::K_READ_ERROR, ""), constants::K_READ_ERROR);
+fn missing_node_propagates_error_without_fabricated_success() {
+    use crate::constants::K_READ_ERROR;
+    use crate::nodes::{probe_node, read_int_probed, write_node_probed};
+    const MISSING: &str = "/sys/class/oplus_chg/no_such_charger_node";
+    assert_eq!(probe_node(MISSING, false), Err(K_READ_ERROR));
+    assert_eq!(probe_node(MISSING, true), Err(K_READ_ERROR));
+    assert_eq!(read_int_probed(MISSING), K_READ_ERROR);
+    assert_eq!(write_node_probed(MISSING, None, "1"), K_READ_ERROR);
+    assert_eq!(write_node_probed(MISSING, None, ""), K_READ_ERROR);
+}
+
+#[test]
+fn readable_node_probe_succeeds_and_mtk_logical_probe_reports_absence() {
+    use crate::nodes::{mtk, probe_node};
+    assert!(probe_node("/proc/self/status", false).is_ok());
+    assert_eq!(mtk::probe("no_such_logical_node"), None);
+    let (_, missing) = mtk::probe_all();
+    assert!(missing.contains(&"bypass_charger") || mtk::probe("bypass_charger").is_some());
 }
