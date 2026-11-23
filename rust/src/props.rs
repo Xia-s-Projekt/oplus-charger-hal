@@ -77,3 +77,26 @@ pub fn set_bypass_support_prop(value: i32) {
         __system_property_set(key.as_ptr(), val.as_ptr());
     }
 }
+
+pub fn parse_oplus_major_version(raw: &str) -> Option<u32> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let major = trimmed.split('.').next()?;
+    if major.is_empty() || !major.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    major.parse::<u32>().ok()
+}
+
+pub fn is_oplus_os16_or_newer() -> bool {
+    for prop in ["ro.build.version.oplusrom.display", "ro.build.version.oplusrom"] {
+        if let Some(val) = read_prop(prop) {
+            if let Some(major) = parse_oplus_major_version(&val) {
+                return major >= 16;
+            }
+        }
+    }
+    if let Some(api) = read_prop("ro.product.first_api_level").and_then(|v| v.parse::<i32>().ok()) {
+        return api > 35;
+    }
+    true
+}

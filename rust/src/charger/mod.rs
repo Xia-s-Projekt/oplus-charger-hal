@@ -501,8 +501,71 @@ impl Charger {
 
     // --- charger config ---------------------------------------------------
 
-    pub(crate) fn txn_getChgConfig(&self, a0: i32, _a1: &str, a2: i32) -> String {
+    fn build_update_json(&self) -> String {
+        let ui_icon = self.external_charge_technology();
+        let watts = self.fast_charge_watts();
+        let fast = self.fast_charge_fast();
+        let pps_power = self.txn_getBattPPSChgPower();
+        let pps_charging = if pps_power > 0 { 1 } else { 0 };
+        let bypass = Self::bypass_charge_status();
+        let otg = self.txn_getPsyOtgOnline();
+        let usb_status = self.txn_getPsyUsbStatus();
+        let batt_rm = self.txn_getPsyBatteryRm();
+        let batt_fcc = self.txn_getPsyBatteryFcc();
+        let bms = self.txn_getBmsHeatingStatus();
+        let sup_speed = if watts > 0 { 1 } else { 0 };
+
+        format!(
+            concat!(
+                "{{\"Update\":{{",
+                "\"notifyCode\":0,",
+                "\"batteryRm\":{},",
+                "\"shortCHwStatus\":0,",
+                "\"shortIcOtpStatus\":0,",
+                "\"otgOnline\":{},",
+                "\"usbStatus\":{},",
+                "\"ppsCharging\":{},",
+                "\"ppsChargePower\":{},",
+                "\"fastCharge\":{},",
+                "\"enableTx\":\"disable\",",
+                "\"wlsAdapterPower\":0,",
+                "\"bmsStatus\":{},",
+                "\"uiIconType\":{},",
+                "\"uiPower\":{},",
+                "\"cpaPower\":{},",
+                "\"isSupportSpeedCharge\":{},",
+                "\"bypassChgStatus\":{},",
+                "\"chargeTimeRemaining\":-1,",
+                "\"batteryFcc\":{}",
+                "}}}}"
+            ),
+            batt_rm,
+            otg,
+            usb_status,
+            pps_charging,
+            pps_power,
+            fast,
+            bms,
+            ui_icon,
+            watts,
+            watts,
+            sup_speed,
+            bypass,
+            batt_fcc,
+        )
+    }
+
+    pub(crate) fn txn_getChgConfig(&self, a0: i32, a1: &str, a2: i32) -> String {
         self.fast_charge_refresh();
+        if a0 == 30 {
+            return self.build_update_json();
+        }
+        if a0 == 31 {
+            if a1 == "30" && props::is_oplus_os16_or_newer() {
+                return "0".to_string();
+            }
+            return "-1".to_string();
+        }
         let result = match a0 {
             0 => self.external_charge_technology(),
             1 => self.fast_charge_watts(),
