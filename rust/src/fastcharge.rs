@@ -22,6 +22,10 @@ fn report_watts(watts: i32) -> i32 {
     if watts < constants::K_MIN_REPORT_WATTS {
         return 0;
     }
+    // Promote >= 45 W SuperVOOC to 180 W so ColorOS 16 uses the blue ultra-fast icon tier.
+    if watts >= constants::K_SUPER_VOOC_WATTS && watts < 180 {
+        return 180;
+    }
     watts
 }
 
