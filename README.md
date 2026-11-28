@@ -101,3 +101,16 @@ The test sources cover an AIDL client, charge classification, node and
 permission probes, and a stress test. Integration tests start the service as a
 separate binder instance and override node paths through environment variables
 so the real sysfs nodes are left untouched.
+
+## Debug logging
+
+Verbose logging is off by default in both the C++ and Rust services. All
+DEBUG/INFO/VERBOSE log calls are gated by `persist.sys.rianixia.debug`; the
+vendor alias `persist.vendor.rianixia.debug` takes precedence when set. `1` or
+`true` enables debug output, unset/`0`/`false` keeps logcat quiet:
+
+    adb shell setprop persist.sys.rianixia.debug 1
+
+Restart the service after changing the property. ERROR/WARN logs for genuine
+failures remain unconditional. AIDL methods (including the `*Debug` getters and
+setters) are unchanged; only their log output is gated.

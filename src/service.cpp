@@ -14,6 +14,8 @@
 #include <android/log.h>
 #include <android/binder_status.h>
 
+#include "debug_log.h"
+
 #include <memory>
 #include <string>
 
@@ -71,7 +73,9 @@ int registerChargerService() {
     }
     // The shipped binary logs "registerChargerService" with the registration
     // result appended, so a failure reads "registerChargerService-1".
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "registerChargerService%d", 0);
+    if (rianixia_debug::debug_enabled()) {
+        __android_log_print(ANDROID_LOG_INFO, kLogTag, "registerChargerService%d", 0);
+    }
     return 0;
 }
 
@@ -90,8 +94,10 @@ int main(int /*argc*/, char** /*argv*/) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "registerChargerService%d", status);
     } else {
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "oplus charger service start");
+        if (rianixia_debug::debug_enabled()) {
+            __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                "oplus charger service start");
+        }
     }
 
     ABinderProcess_joinThreadPool();

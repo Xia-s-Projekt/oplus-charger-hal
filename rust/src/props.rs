@@ -44,6 +44,17 @@ fn read_prop(key: &str) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
+/// Centralized verbose-logging gate. The vendor property is an alias and
+/// takes precedence; "1"/"true" enables, an unset/"0"/"false" value disables.
+pub fn debug_enabled() -> bool {
+    if let Some(value) = read_prop("persist.vendor.rianixia.debug") {
+        return value == "1" || value == "true";
+    }
+    read_prop("persist.sys.rianixia.debug")
+        .map(|value| value == "1" || value == "true")
+        .unwrap_or(false)
+}
+
 pub fn is_bypass_prop_enabled() -> bool {
     read_prop(tran::BYPASS_PROP).map(|v| v == "1").unwrap_or(false)
 }

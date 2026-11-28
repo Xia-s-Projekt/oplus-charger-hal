@@ -14,7 +14,9 @@ const ANDROID_LOG_ERROR: i32 = 6;
 const FMT_PERCENT_S: &[u8] = b"%s\0";
 
 pub fn info(msg: &str) {
-    log(ANDROID_LOG_INFO, LOG_TAG, msg);
+    if crate::props::debug_enabled() {
+        log(ANDROID_LOG_INFO, LOG_TAG, msg);
+    }
 }
 
 pub fn error(msg: &str) {

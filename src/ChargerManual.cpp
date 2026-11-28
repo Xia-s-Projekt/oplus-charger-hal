@@ -27,6 +27,7 @@
 #include "charger/ChargerConstants.h"
 #include "charger/BypassPolicy.h"
 #include "charger/NodeControl.h"
+#include "debug_log.h"
 
 namespace vendor {
 namespace oplus {
@@ -457,10 +458,12 @@ void Charger::runMonitorLoop() {
                 resetDecimalState();
             }
 
-            __android_log_print(ANDROID_LOG_INFO, "vendor.oplus.hardware.charger-V1-service",
-                                "Power change detected: watts=%d->%d online=%d->%d status=%s->%s",
-                                lastWatts, watts, lastOnline, online,
-                                lastStatus.c_str(), status.c_str());
+            if (rianixia_debug::debug_enabled()) {
+                __android_log_print(ANDROID_LOG_INFO, "vendor.oplus.hardware.charger-V1-service",
+                                    "Power change detected: watts=%d->%d online=%d->%d status=%s->%s",
+                                    lastWatts, watts, lastOnline, online,
+                                    lastStatus.c_str(), status.c_str());
+            }
             lastWatts = watts;
             lastOnline = online;
             lastStatus = status;
